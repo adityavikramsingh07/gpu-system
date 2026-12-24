@@ -106,9 +106,9 @@ body::after {
 
 /* ─── PAGE 4: TELEMETRY ───────────────────────────────────────────────── */
 .feed-container { background: rgba(0,0,0,0.6); border: 1px solid var(--border); border-radius: 12px; flex: 1; display: flex; flex-direction: column; overflow: hidden; }
-.feed-hdr { display: flex; gap: 16px; padding: 12px 20px; border-bottom: 1px solid var(--border); background: rgba(255,255,255,0.02); }
+.feed-hdr { display: grid; grid-template-columns: 80px 80px 1fr auto; font-size: 11px; font-weight: 700; color: var(--sub); gap: 16px; padding: 12px 20px; border-bottom: 1px solid var(--border); background: rgba(255,255,255,0.02); }
 .feed-rows { flex: 1; overflow-y: auto; padding: 10px 0; }
-.frow { display: grid; grid-template-columns: 80px 80px 1fr auto auto; padding: 6px 20px; gap: 16px; align-items: center; font-family: var(--mono); font-size: 11px; border-bottom: 1px solid rgba(255,255,255,0.02); }
+.frow { display: grid; grid-template-columns: 80px 80px 1fr auto; padding: 6px 20px; gap: 16px; align-items: center; font-family: var(--mono); font-size: 11px; border-bottom: 1px solid rgba(255,255,255,0.02); }
 .ftime { color: var(--dim); }
 .fbadge { padding: 4px 8px; border-radius: 4px; font-size: 9px; font-weight: 700; text-align: center; }
 .fmsg { color: #94a3b8; }

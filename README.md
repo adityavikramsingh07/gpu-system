@@ -3,6 +3,8 @@
 Ask a question about sourcing GPU materials in India. A LangGraph orchestrator plans it, sends the work
 to up to 11 specialist agents through Redis queues, collects the results and writes one report.
 
+**Live demo:** https://gpu-supply-chain-agents.onrender.com (free hosting, so the first load can take about a minute)
+
 **Status: prototype.** The orchestration, queues, retries, permissions and tool calls are real.
 The tools return **sample data**, so do not use the answers for real decisions.
 

@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: gpu-supply-chain-agents
+    runtime: docker
+    plan: free
+    healthCheckPath: /v1/metrics
+    envVars:
+      - key: GOOGLE_API_KEY      # optional: leave empty to run in rules mode
+        sync: false

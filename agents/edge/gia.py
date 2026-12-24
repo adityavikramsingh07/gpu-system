@@ -28,19 +28,25 @@ Design:
 
 from __future__ import annotations
 
-import asyncio
 import json
-import random
+import os
 import re
 import time
 import uuid
 from datetime import datetime
+from pathlib import Path
 from typing import Any, AsyncGenerator, Dict, List, Optional
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+
+from core.llm import llm_enabled, mode
+from core_services.event_log import client, read_events, recent_events
+from orchestration.cog.state_schema import DSWWorkerType
 
 
 # ============================================================================
@@ -107,6 +113,9 @@ class GIAResponse(BaseModel):
     degraded_mode:        bool             = False
     processing_time_ms:   float            = 0.0
     warnings:             List[str]        = Field(default_factory=list)
+    mode:                 str              = "rules"   # "llm" or "rules" (no API key set)
+    plan_reasoning:       str              = ""
+    agents:               List[Dict[str, Any]] = Field(default_factory=list)
     error:                Optional[str]    = None
     generated_at:         str              = Field(default_factory=lambda: datetime.utcnow().isoformat())
 
@@ -173,7 +182,6 @@ class GatewayInterfaceAgent:
                 span.set_attribute("region",           region)
 
                 # ── Build GIARequest ─────────────────────────────────────────
-                from orchestration.cog.state_schema import GIARequest
                 gia_request = GIARequest(
                     request_id     = request_id,
                     raw_query      = payload.query,
@@ -220,8 +228,11 @@ class GatewayInterfaceAgent:
                     request_id           = request_id,
                     session_id           = gia_request.session_id,
                     status               = "partial" if blueprint.degraded_mode else "success",
-                    blueprint            = blueprint.dict(),
-                    viability_score      = blueprint.viability_score,
+                    blueprint            = blueprint.model_dump(mode="json"),
+                    viability_score      = blueprint.viability_score if llm_enabled() else None,
+                    mode                 = mode(),
+                    plan_reasoning       = final_state.get("planner_reasoning", ""),
+                    agents               = [r.model_dump(mode="json") for r in final_state.get("dsw_results", [])],
                     confidence_overall   = blueprint.confidence_overall,
                     degraded_mode        = blueprint.degraded_mode,
                     processing_time_ms   = elapsed_ms,
@@ -264,47 +275,17 @@ class GatewayInterfaceAgent:
 # FASTAPI APPLICATION
 # ============================================================================
 
-# ============================================================================
-# SIMULATED AGENT METRICS (used by /v1/health/agents when infra is offline)
-# ============================================================================
-
-AGENT_REGISTRY = [
-    {"id": "GIA",  "role": "Gateway Interface Agent",       "color": "#00d4ff", "backend": "HTTP Edge"},
-    {"id": "COG",  "role": "Central Orchestration Graph",   "color": "#bf5af2", "backend": "LangGraph"},
-    {"id": "DTB",  "role": "Distributed Task Broker",       "color": "#30d158", "backend": "Redis Streams"},
-    {"id": "SVB",  "role": "Secure Vault Broker",           "color": "#ff453a", "backend": "HashiCorp Vault"},
-    {"id": "THA",  "role": "Telemetry & Healing Agent",     "color": "#ffd60a", "backend": "Kafka Consumer"},
-    {"id": "DSWs", "role": "11 Domain Specialist Workers",  "color": "#0a84ff", "backend": "MCP Servers"},
-]
-
-SSE_TOPICS = [
-    {"type": "sys",  "msg": "COG planning_node completed | steps=11 | latency=2750ms"},
-    {"type": "sys",  "msg": "DTB fan_out dispatched jobs to Redis streams"},
-    {"type": "warn", "msg": "DSW geological_expert: lease data partial | confidence=0.72"},
-    {"type": "heal", "msg": "THA: ticket resolved | strategy=retry_same_tool"},
-    {"type": "sys",  "msg": "SVB token issued | worker=chemical_infra_analyst | ttl=300s"},
-    {"type": "info", "msg": "COG synthesis_node: blueprint generated"},
-    {"type": "warn", "msg": "Kafka consumer lag: tha-consumer-group | lag=2"},
-    {"type": "sys",  "msg": "GIA: session active | materials=[SiC, HPQ]"},
-    {"type": "heal", "msg": "THA: healing injection applied | degraded=true"},
-    {"type": "sys",  "msg": "DTB: job completed | execution_ms=312"},
-    {"type": "info", "msg": "COG healing_node applied THAInjection"},
-    {"type": "err",  "msg": "SVB: Vault fetch retry 1/3 | failover to vault-secondary"},
-    {"type": "sys",  "msg": "DSW workforce_analyst: 3800 engineers available | TN+KA"},
-    {"type": "heal", "msg": "THA heartbeat: 0 stale jobs detected"},
-    {"type": "info", "msg": "Synthesis confidence=0.814 | workers_completed=10/11"},
-]
-
-
 def create_gia_app() -> FastAPI:
     """
     Create and return the GIA FastAPI application.
 
     Routes:
-      POST /v1/supply-chain/analyze  → Full viability report
-      GET  /v1/health                → Health check
-      GET  /v1/health/agents         → Live agent status for frontend dashboard
-      GET  /v1/events                → SSE stream of live telemetry events
+      POST /v1/supply-chain/analyze  → run a question through the agents
+      GET  /v1/health                → checks Redis and counts live workers
+      GET  /v1/metrics               → real counters
+      GET  /v1/agents                → which specialists are online
+      GET  /v1/events                → live event feed (SSE)
+      GET  /                         → dashboard
     """
     app = FastAPI(
         title       = "GPU Supply Chain GIA",
@@ -315,108 +296,82 @@ def create_gia_app() -> FastAPI:
     # ── CORS: allow the frontend (port 5500) to call us ─────────────────────
     app.add_middleware(
         CORSMiddleware,
-        allow_origins     = ["*"],   # Tighten to ["http://localhost:5500"] in production
-        allow_credentials = True,
+        allow_origins     = ["*"],
+        allow_credentials = False,
         allow_methods     = ["*"],
         allow_headers     = ["*"],
     )
 
     gia = GatewayInterfaceAgent()
-    _sse_index = {"i": 0}          # Shared rotating SSE message index
+    limit = int(os.environ.get("RATE_LIMIT_PER_MIN", "10"))
+
+    def check_rate(ip: str) -> None:
+        key = f"rate:{ip}:{int(time.time() // 60)}"
+        used = client().incr(key)
+        client().expire(key, 120)
+        if used > limit:
+            raise HTTPException(429, f"Limit is {limit} questions a minute. Please wait.")
 
     # ────────────────────────────────────────────────────────────────────────
     @app.post("/v1/supply-chain/analyze", response_model=GIAResponse)
     async def analyze(payload: GIAUserPayload, request: Request):
         """Submit a supply chain viability analysis request."""
-        response = gia.handle_request(payload)
+        # Behind a host's proxy the visitor's address is in X-Forwarded-For
+        forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+        check_rate(forwarded or (request.client.host if request.client else "unknown"))
+        client().incr("metrics:requests")
+        response = await run_in_threadpool(gia.handle_request, payload)
         status_code = 200 if response.status != "failed" else 500
         return JSONResponse(content=response.model_dump(), status_code=status_code)
 
     # ────────────────────────────────────────────────────────────────────────
+    def online_workers() -> List[str]:
+        return [w.value for w in DSWWorkerType if client().exists(f"heartbeat:{w.value}")]
+
     @app.get("/v1/health")
-    async def health():
-        """Basic liveness probe."""
-        return {
-            "status":    "healthy",
-            "service":   "gia",
-            "timestamp": datetime.utcnow().isoformat(),
-            "version":   "1.0.0",
-        }
+    def health():
+        try:
+            client().ping()
+            workers = len(online_workers())
+        except Exception as e:
+            return JSONResponse({"status": "down", "redis": str(e)}, status_code=503)
+        ok = workers == len(DSWWorkerType)
+        return {"status": "healthy" if ok else "degraded", "workers_online": workers,
+                "workers_total": len(DSWWorkerType), "mode": mode()}
 
     # ────────────────────────────────────────────────────────────────────────
-    @app.get("/v1/health/agents")
-    async def agent_status():
-        """
-        Live agent status endpoint consumed by the frontend dashboard.
-        Returns metrics for all system components: GIA, COG, DTB, SVB, THA, DSWs.
-        In production, this queries Redis/Prometheus. Here it returns live-realistic data.
-        """
-        agents = []
-        for a in AGENT_REGISTRY:
-            latency_ms = {
-                "GIA":  14   + random.randint(-3, 5),
-                "COG":  2800 + random.randint(-200, 400),
-                "DTB":  95   + random.randint(-10, 30),
-                "SVB":  12   + random.randint(-2, 4),
-                "THA":  0,
-                "DSWs": 310  + random.randint(-50, 150),
-            }.get(a["id"], 0)
+    @app.get("/v1/metrics")
+    def metrics():
+        r = client()
+        names = ("requests", "jobs_completed", "retries", "dead_letters")
+        return {n: int(r.get(f"metrics:{n}") or 0) for n in names} | {"workers_online": len(online_workers())}
 
-            agents.append({
-                **a,
-                "status":     "healthy",
-                "latency_ms": latency_ms,
-                "ops_per_min": {
-                    "GIA":  38  + random.randint(0, 12),
-                    "COG":  12  + random.randint(0, 5),
-                    "DTB":  890 + random.randint(-50, 150),
-                    "SVB":  330 + random.randint(-20, 60),
-                    "THA":  0,
-                    "DSWs": 142 + random.randint(-30, 80),
-                }.get(a["id"], 0),
-            })
-
-        return {
-            "timestamp":       datetime.utcnow().isoformat(),
-            "active_sessions": random.randint(1, 6),
-            "tha_tickets":     random.randint(4, 14),
-            "avg_viability":   round(6.0 + random.random() * 2.8, 1),
-            "dsw_ops_per_min": 100 + random.randint(0, 140),
-            "agents":          agents,
-        }
+    # ────────────────────────────────────────────────────────────────────────
+    @app.get("/v1/agents")
+    def agents():
+        live = set(online_workers())
+        return [{"id": w.value, "online": w.value in live} for w in DSWWorkerType]
 
     # ────────────────────────────────────────────────────────────────────────
     @app.get("/v1/events")
-    async def sse_stream(request: Request):
-        """
-        Server-Sent Events stream of live telemetry.
-        Frontend subscribes with EventSource('/v1/events').
-        Rotates through SSE_TOPICS, emitting one event every ~2.5s.
-        """
-        async def event_generator() -> AsyncGenerator[str, None]:
-            idx = 0
-            while True:
-                if await request.is_disconnected():
-                    break
-                evt = SSE_TOPICS[idx % len(SSE_TOPICS)]
-                data = json.dumps({
-                    "type":      evt["type"],
-                    "msg":       evt["msg"],
-                    "trace_id":  uuid.uuid4().hex[:8],
-                    "timestamp": datetime.utcnow().isoformat(),
-                })
-                yield f"data: {data}\n\n"
-                idx += 1
-                await asyncio.sleep(2.5)
+    async def events(request: Request):
+        """Server-Sent Events: the last 20 real events, then new ones as they happen."""
+        async def stream() -> AsyncGenerator[str, None]:
+            batch = await run_in_threadpool(recent_events, 20)
+            last = batch[-1][0] if batch else "0"
+            while not await request.is_disconnected():
+                for event_id, fields in batch:
+                    last = event_id
+                    yield f"id: {event_id}\ndata: {json.dumps(fields)}\n\n"
+                if not batch:
+                    yield ": keep-alive\n\n"
+                batch = await run_in_threadpool(read_events, last, 3000)
 
-        return StreamingResponse(
-            event_generator(),
-            media_type="text/event-stream",
-            headers={
-                "Cache-Control":               "no-cache",
-                "X-Accel-Buffering":           "no",
-                "Access-Control-Allow-Origin": "*",
-            },
-        )
+        return StreamingResponse(stream(), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+    # ────────────────────────────────────────────────────────────────────────
+    frontend = Path(__file__).resolve().parents[2] / "frontend"
+    app.mount("/", StaticFiles(directory=frontend, html=True), name="frontend")
 
     return app

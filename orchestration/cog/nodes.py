@@ -21,19 +21,18 @@ Dependencies:
 from __future__ import annotations
 
 import json
+import os
 import time
 import uuid
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 from langchain_core.messages import SystemMessage, HumanMessage
-from langchain_google_genai import ChatGoogleGenerativeAI
-from langchain_core.output_parsers import JsonOutputParser
 
 from orchestration.cog.state_schema import (
     COGState, PlanStep, DSWResult, DSWWorkerType,
     SynthesizedBlueprint, TelemetryEvent, WorkflowPhase,
-    FaultSeverity, initial_state, is_fan_in_complete, has_pending_healings
+    FaultSeverity, has_pending_healings
 )
 from orchestration.cog.prompts import (
     PLANNER_SYSTEM_PROMPT,
@@ -41,8 +40,10 @@ from orchestration.cog.prompts import (
     format_planner_prompt,
     format_synthesis_prompt,
 )
-from core_services.dtb import DistributedTaskBroker, TaskEnvelope, TaskPriority
-from core_services.kafka_streams import KafkaStreamManager, KafkaTopic
+from core_services.dtb import DistributedTaskBroker, TaskEnvelope, TaskPriority, TaskStatus
+from core_services.kafka_streams import KafkaTopic
+from core.llm import get_llm, llm_enabled
+from orchestration.cog import rules
 from utils.telemetry import get_tracer, emit_telemetry_event
 
 
@@ -107,20 +108,20 @@ def planning_node(state: COGState) -> Dict[str, Any]:
         )
 
         # ── Step 2: Call LLM (Gemini with JSON mode) ──────────────────────────
-        llm = ChatGoogleGenerativeAI(
-            model="gemini-2.0-flash",
-            response_mime_type="application/json",
-            temperature=0.1,   # Low temp for deterministic planning
-        )
-
         messages = [
             SystemMessage(content=PLANNER_SYSTEM_PROMPT),
             HumanMessage(content=planner_prompt),
         ]
 
         try:
-            raw_response = llm.invoke(messages)
-            plan_json    = json.loads(raw_response.content)
+            if llm_enabled():
+                llm = get_llm(response_mime_type="application/json", temperature=0.1)
+                plan_json = json.loads(llm.invoke(messages).content)
+            else:
+                plan_json = rules.plan(
+                    state["raw_query"], state["gia_request"].region_context,
+                    state["gia_request"].materials, [w.value for w in DSWWorkerType],
+                )
         except Exception as e:
             # Emit fault event and return degraded state
             fault_event = TelemetryEvent(
@@ -231,7 +232,8 @@ def fan_out_node(state: COGState) -> Dict[str, Any]:
     session_id = state["session_id"]
     trace_id   = state["trace_id"]
     request_id = state["request_id"]
-    plan_steps = state.get("plan_steps", [])
+    # After healing, only the newly added steps are sent. Earlier ones already have a job.
+    plan_steps = state.get("plan_steps", [])[len(state.get("active_job_ids", [])):]
 
     with tracer.start_as_current_span("cog.fan_out_node") as span:
         span.set_attribute("session_id", session_id)
@@ -263,7 +265,8 @@ def fan_out_node(state: COGState) -> Dict[str, Any]:
                 mcp_server_id    = step.mcp_server_id,
                 timeout_seconds  = step.timeout_seconds,
                 priority         = TaskPriority(min(step.priority, 5)),
-                prerequisite_job_ids = [],  # DTB resolves dependencies
+                prerequisite_job_ids = [],
+                inject_fault     = step.worker_type == state["gia_request"].metadata.get("inject_fault"),
             )
 
             job_id = dtb.publish(envelope)
@@ -376,6 +379,7 @@ def synthesis_node(state: COGState) -> Dict[str, Any]:
         span.set_attribute("completed_results", len(completed_results))
         span.set_attribute("failed_results", len(failed_results))
         span.set_attribute("partial_results", len(partial_results))
+        degraded_mode = degraded_mode or bool(failed_results or partial_results)
 
         # ── Step 3: Prepare synthesis context for LLM ───────────────────────
         synthesis_context = {
@@ -401,20 +405,17 @@ def synthesis_node(state: COGState) -> Dict[str, Any]:
         synthesis_prompt = format_synthesis_prompt(synthesis_context)
 
         # ── Step 4: Call LLM for final synthesis ─────────────────────────────
-        llm = ChatGoogleGenerativeAI(
-            model="gemini-2.0-flash",
-            response_mime_type="application/json",
-            temperature=0.2,
-        )
-
         messages = [
             SystemMessage(content=SYNTHESIS_SYSTEM_PROMPT),
             HumanMessage(content=synthesis_prompt),
         ]
 
         try:
-            raw_response  = llm.invoke(messages)
-            synth_json    = json.loads(raw_response.content)
+            if llm_enabled():
+                llm = get_llm(response_mime_type="application/json", temperature=0.2)
+                synth_json = json.loads(llm.invoke(messages).content)
+            else:
+                synth_json = rules.synthesise(synthesis_context)
         except Exception as e:
             span.set_attribute("synthesis_error", str(e))
             # Return minimal blueprint on LLM failure
@@ -469,7 +470,7 @@ def synthesis_node(state: COGState) -> Dict[str, Any]:
             severity    = FaultSeverity.LOW,
             detail      = {
                 "blueprint_id":      blueprint.blueprint_id,
-                "viability_score":   blueprint.viability_score,
+                "viability_score":   blueprint.viability_score if llm_enabled() else "not scored",
                 "confidence":        round(blueprint.confidence_overall, 3),
                 "degraded_mode":     degraded_mode,
                 "workers_completed": len(completed_results),
@@ -504,24 +505,43 @@ def route_after_planning(state: COGState) -> str:
     return "failed"
 
 
-def route_after_fan_out(state: COGState) -> str:
+def await_results_node(state: COGState) -> Dict[str, Any]:
     """
-    Route from fan_out_node:
-      Always go to 'await_results' — the graph loops back here
-      until all jobs complete or a healing cycle begins.
+    COG Node 3: Fan-In
+
+    Polls Redis until every dispatched job has finished or landed in the dead-letter queue,
+    or until the deadline passes. Each job becomes one DSWResult.
     """
-    return "await_results"
+    dtb      = DistributedTaskBroker()
+    done     = {r.job_id for r in state.get("dsw_results", [])}
+    pending  = [j for j in state["active_job_ids"] if j not in done]
+    deadline = time.monotonic() + float(os.environ.get("FAN_IN_TIMEOUT_S", "120"))
+    results: List[DSWResult] = []
+
+    def failed(job_id: str, status: str, reason: str) -> DSWResult:
+        job = dtb.redis.hgetall(f"{dtb.JOB_PREFIX}{job_id}")
+        return DSWResult(
+            job_id=job_id, step_id=job.get("task_id", ""), worker_type=job["worker_type"],
+            status=status, error_message=job.get("error_msg") or reason,
+            retry_count=int(job.get("retry_count", 0)),
+        )
+
+    while pending and time.monotonic() < deadline:
+        for job_id in list(pending):
+            res = dtb.get_job_result(job_id)
+            if res and res["status"] == TaskStatus.COMPLETED.value and res.get("result_data"):
+                results.append(DSWResult(**res["result_data"]))
+                pending.remove(job_id)
+            elif res and res["status"] == TaskStatus.DLQ.value:
+                results.append(failed(job_id, "failed", "retries used up"))
+                pending.remove(job_id)
+        if pending:
+            time.sleep(0.1)
+
+    results += [failed(j, "timeout", "no result before the deadline") for j in pending]
+    return {"workflow_phase": WorkflowPhase.SYNTHESIZING, "dsw_results": results}
 
 
 def route_after_await(state: COGState) -> str:
-    """
-    Route from the polling/await checkpoint:
-      - 'healing' if THA has unresolved injections for failed jobs
-      - 'synthesis' if all jobs completed (success or acceptable failure)
-      - 'await_results' to keep waiting (handled by LangGraph interrupt)
-    """
-    if has_pending_healings(state):
-        return "healing"
-    if is_fan_in_complete(state):
-        return "synthesis"
-    return "await_results"  # LangGraph will interrupt and resume
+    """Healing first if a directive is waiting, otherwise write the report."""
+    return "healing" if has_pending_healings(state) else "synthesis"

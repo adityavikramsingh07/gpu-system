@@ -7,11 +7,12 @@ Chemical Infrastructure Analyst DSW Agent utilizing the Parallel StateGraph arch
 from typing import List
 from orchestration.cog.state_schema import DSWWorkerType
 from agents.specialists.base_dsw import BaseDSW
+from core_services.svb import WORKER_SCOPE_POLICY
 
 class ChemicalInfraAnalystDSW(BaseDSW):
     worker_type = DSWWorkerType.CHEMICAL_INFRA_ANALYST
     mcp_server_id = "chemical-mcp-server"
-    required_scopes = ["read", "execute"]
+    required_scopes = WORKER_SCOPE_POLICY["chemical_infra_analyst"]
 
     def get_system_prompt(self, region_focus: str, material_focus: str) -> str:
         return (

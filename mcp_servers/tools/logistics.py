@@ -1,7 +1,7 @@
 """Logistics MCP Tools"""
 async def get_port_data(region: str, material: str, query: str) -> str:
     """Retrieve shipping port bandwidth and logistics data."""
-    return "Port data retrieved (Simulated fallback handling not triggered if success)"
+    return "Port data retrieved"
 
 async def query_transport_routes(region: str, material: str, query: str) -> str:
     """Analyze viable transportation routes for materials."""

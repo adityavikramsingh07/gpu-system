@@ -7,11 +7,12 @@ Thermal & Advanced Materials Specialist DSW Agent utilizing the Parallel StateGr
 from typing import List
 from orchestration.cog.state_schema import DSWWorkerType
 from agents.specialists.base_dsw import BaseDSW
+from core_services.svb import WORKER_SCOPE_POLICY
 
 class ThermalMaterialsExpertDSW(BaseDSW):
     worker_type = DSWWorkerType.THERMAL_MATERIALS_EXPERT
     mcp_server_id = "thermal-mcp-server"
-    required_scopes = ["read", "execute"]
+    required_scopes = WORKER_SCOPE_POLICY["thermal_materials_expert"]
 
     def get_system_prompt(self, region_focus: str, material_focus: str) -> str:
         return (

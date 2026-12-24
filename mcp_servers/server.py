@@ -1,8 +1,13 @@
+import os
+
 from mcp.server.fastmcp import FastMCP
-import asyncio
 
 # Initialize FastMCP Server
-mcp = FastMCP("GPU Supply Chain MAS Gateway")
+mcp = FastMCP(
+    "GPU Supply Chain MAS Gateway",
+    host=os.environ.get("MCP_HOST", "127.0.0.1"),
+    port=int(os.environ.get("MCP_PORT", "8001")),
+)
 
 # Import all modular tools
 from tools.geological import query_mining_deposits, get_lease_status, get_geological_survey, get_mineral_grade_report

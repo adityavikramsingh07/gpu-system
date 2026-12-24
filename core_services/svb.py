@@ -97,6 +97,14 @@ class MCPScope(str, Enum):
     READ_PURITY_SPEC      = "qa:read:purity_spec"
     READ_CERTIFICATIONS   = "qa:read:certification_requirements"
 
+    # Workforce MCP scopes
+    READ_GRADUATES        = "work:read:university_graduates"
+    READ_LABOR_COSTS      = "work:read:labor_costs"
+
+    # Thermal materials MCP scopes
+    READ_TIM_SUPPLIERS    = "therm:read:tim_suppliers"
+    READ_SUBSTRATE_PRICES = "therm:read:substrate_pricing"
+
 
 # Worker-type → allowed scopes policy map
 WORKER_SCOPE_POLICY: Dict[str, List[str]] = {
@@ -141,8 +149,14 @@ WORKER_SCOPE_POLICY: Dict[str, List[str]] = {
         MCPScope.READ_LEASE_STATUS.value,
         MCPScope.READ_ENV_CLEARANCE.value,
     ],
-    "workforce_analyst": [],      # Workforce MCP — add scopes as needed
-    "thermal_materials_expert": [],
+    "workforce_analyst": [
+        MCPScope.READ_GRADUATES.value,
+        MCPScope.READ_LABOR_COSTS.value,
+    ],
+    "thermal_materials_expert": [
+        MCPScope.READ_TIM_SUPPLIERS.value,
+        MCPScope.READ_SUBSTRATE_PRICES.value,
+    ],
 }
 
 

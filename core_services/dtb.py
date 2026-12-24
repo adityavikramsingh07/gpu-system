@@ -44,6 +44,7 @@ Dead-Letter Queue (DLQ):
 from __future__ import annotations
 
 import json
+import os
 import time
 import uuid
 from dataclasses import dataclass, field, asdict
@@ -106,6 +107,7 @@ class TaskEnvelope:
     timeout_seconds:   int                = 45
     max_retries:       int                = 3
     prerequisite_job_ids: List[str]       = field(default_factory=list)
+    inject_fault:      bool               = False   # Demo only: fail the first attempt on purpose
 
     # Timestamps
     created_at:        str                = field(default_factory=lambda: datetime.utcnow().isoformat())
@@ -115,7 +117,7 @@ class TaskEnvelope:
         d = asdict(self)
         d["required_tools"]        = json.dumps(d["required_tools"])
         d["prerequisite_job_ids"]  = json.dumps(d["prerequisite_job_ids"])
-        d["priority"]              = str(d["priority"])
+        d["priority"]              = str(int(d["priority"]))   # str(enum) gives "TaskPriority.MEDIUM"
         return {k: str(v) for k, v in d.items()}
 
     @classmethod
@@ -136,6 +138,7 @@ class TaskEnvelope:
             timeout_seconds   = int(fields["timeout_seconds"]),
             max_retries       = int(fields["max_retries"]),
             prerequisite_job_ids = json.loads(fields["prerequisite_job_ids"]),
+            inject_fault      = fields.get("inject_fault", "False") == "True",
             created_at        = fields["created_at"],
         )
 
@@ -181,10 +184,12 @@ class DistributedTaskBroker:
 
     def __init__(
         self,
-        redis_host: str = "localhost",
-        redis_port: int = 6379,
+        redis_host: str = os.environ.get("REDIS_HOST", "localhost"),
+        redis_port: int = int(os.environ.get("REDIS_PORT", "6379")),
         redis_db:   int  = 1,           # Separate DB from EJMS
     ):
+        # 1.0 = real backoff (2s, 4s, 8s ...). Tests and the demo set it lower.
+        self.backoff_scale = float(os.environ.get("DTB_BACKOFF_SCALE", "1.0"))
         self.redis = redis.Redis(
             host=redis_host,
             port=redis_port,
@@ -238,6 +243,8 @@ class DistributedTaskBroker:
             "created_at":  datetime.utcnow().isoformat(),
             "trace_id":    envelope.trace_id,
             "session_id":  envelope.session_id,
+            "max_retries": envelope.max_retries,
+            "envelope":    json.dumps(fields),     # Full payload, so a retry can be rebuilt
         }
         self.redis.hset(f"{self.JOB_PREFIX}{job_id}", mapping=job_record)
         self.redis.expire(f"{self.JOB_PREFIX}{job_id}", 3600)  # 1h TTL
@@ -327,6 +334,7 @@ class DistributedTaskBroker:
         # Acknowledge to remove from PEL
         stream_key = f"{self.QUEUE_PREFIX}{worker_type}"
         self.redis.xack(stream_key, self.CONSUMER_GROUP, stream_msg_id)
+        self.redis.incr("metrics:jobs_completed")
 
     def fail_job(
         self,
@@ -368,10 +376,10 @@ class DistributedTaskBroker:
             })
 
             # Re-enqueue after backoff (simplified — in prod use delayed queue)
-            time.sleep(backoff_s)
-            task_fields = self.redis.hgetall(job_key)
-            # Re-publish to stream (would reconstruct envelope in production)
-            self.redis.xadd(stream_key, task_fields, maxlen=10000)
+            time.sleep(backoff_s * self.backoff_scale)
+            envelope_fields = json.loads(self.redis.hget(job_key, "envelope"))
+            self.redis.xadd(stream_key, envelope_fields, maxlen=10000)
+            self.redis.incr("metrics:retries")
             return True
 
         else:
@@ -391,6 +399,8 @@ class DistributedTaskBroker:
                 "completed_at": datetime.utcnow().isoformat(),
                 "error_msg":    error_msg,
             })
+
+            self.redis.incr("metrics:dead_letters")
 
             # Publish CRITICAL fault to Kafka for THA
             self._publish_dlq_fault(job_id, worker_type, error_msg, retry_count)
@@ -439,6 +449,8 @@ class DistributedTaskBroker:
         Publish a CRITICAL fault event to Kafka `agent-faults` topic.
         THA subscribes to this topic and triggers healing.
         """
+        if os.environ.get("KAFKA_ENABLED", "false").lower() != "true":
+            return
         try:
             from kafka import KafkaProducer
             producer = KafkaProducer(

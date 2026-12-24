@@ -5,33 +5,15 @@ LangGraph StateGraph compilation for the Central Orchestration Graph (COG).
 
 Graph topology:
   [START]
-    → planning_node          (decompose query into PlanSteps)
-    → fan_out_node           (publish to DTB, get job_ids)
-    → [PARALLEL DSW BRANCHES via Send() API]
-        Each branch runs independently in the DTB workers
-        and appends its DSWResult to state.dsw_results
-    → synthesis_node         (aggregate fan-in, generate blueprint)
+    → planning        break the question into steps, one per specialist
+    → fan_out         put each step on that specialist's Redis queue
+    → await_results   poll until every job is done, dead-lettered or timed out
+    → healing         only if a healing directive is waiting
+    → synthesis       combine the results into one report
   [END]
 
-Conditional edges:
-  planning_node  → route_after_planning  → {fan_out | failed}
-  fan_out_node   → route_after_fan_out   → {await_results}
-  await_results  → route_after_await     → {synthesis | healing | await_results}
-  healing_node   → route_after_healing   → {fan_out | synthesis}  (re-dispatch or accept)
-
-Persistence:
-  MemorySaver checkpointer enables mid-graph state snapshots.
-  THA can read the checkpoint and inject THAInjections without
-  interrupting the running graph — they are picked up at the
-  next routing evaluation.
-
-LangGraph parallel execution (10+ DSWs):
-  The fan_out_node uses LangGraph's `Send()` primitive to create
-  N independent graph branches — one per PlanStep. Each branch:
-    1. Picks up a job from DTB (non-blocking poll with timeout)
-    2. Executes the DSW specialist agent
-    3. Appends DSWResult to state via reducer
-  The graph waits for ALL branches before proceeding to synthesis.
+The specialists run in separate worker processes (agents/specialists/worker.py), so they run in
+parallel without blocking the graph. Failed jobs are retried by the queue, not by the graph.
 """
 
 from __future__ import annotations
@@ -41,15 +23,14 @@ from typing import Any, Dict, Optional
 
 from langgraph.graph import StateGraph, START, END
 from langgraph.checkpoint.memory import MemorySaver
-from langgraph.types import Send
 
 from orchestration.cog.state_schema import COGState, WorkflowPhase
 from orchestration.cog.nodes import (
     planning_node,
     fan_out_node,
+    await_results_node,
     synthesis_node,
     route_after_planning,
-    route_after_fan_out,
     route_after_await,
 )
 
@@ -199,6 +180,7 @@ def build_cog_graph(config: Optional[COGGraphConfig] = None) -> Any:
     # Register nodes
     builder.add_node("planning",  planning_node)
     builder.add_node("fan_out",   fan_out_node)
+    builder.add_node("await_results", await_results_node)
     builder.add_node("healing",   healing_node)
     builder.add_node("synthesis", synthesis_node)
 
@@ -215,17 +197,12 @@ def build_cog_graph(config: Optional[COGGraphConfig] = None) -> Any:
         }
     )
 
-    # ── Conditional edge: fan_out → await_results (polling checkpoint) ───────
-    # In production, LangGraph interrupt() pauses here until DTB signals
-    # job completion via Kafka. For simplicity, synthesis_node checks directly.
+    # ── Fan-in: wait for the workers, then heal or synthesise ────────────────
+    builder.add_edge("fan_out", "await_results")
     builder.add_conditional_edges(
-        "fan_out",
-        route_after_await,          # Checks is_fan_in_complete + has_pending_healings
-        {
-            "synthesis":     "synthesis",
-            "healing":       "healing",
-            "await_results": "fan_out",  # Loop back — LangGraph handles with interrupt
-        }
+        "await_results",
+        route_after_await,
+        {"synthesis": "synthesis", "healing": "healing"},
     )
 
     # ── Conditional edge: healing → fan_out | synthesis ──────────────────────

@@ -496,16 +496,21 @@ def emit_telemetry_event(
     else:
         event_dict = dict(event)
 
-    # Publish to Kafka
-    try:
-        manager = get_stream_manager()
-        manager.publish(
-            topic   = kafka_topic,
-            payload = event_dict,
-            key     = event_dict.get("session_id", ""),
-        )
-    except Exception as e:
-        logger.debug(f"Telemetry event publish failed: {e}")
+    # Redis stream: read by the dashboard's live event feed
+    from core_services.event_log import record_event
+    record_event(event_dict)
+
+    # Publish to Kafka (optional)
+    if os.environ.get("KAFKA_ENABLED", "false").lower() == "true":
+        try:
+            manager = get_stream_manager()
+            manager.publish(
+                topic   = kafka_topic,
+                payload = event_dict,
+                key     = event_dict.get("session_id", ""),
+            )
+        except Exception as e:
+            logger.debug(f"Telemetry event publish failed: {e}")
 
     # Also add as OTel span event on active span
     try:

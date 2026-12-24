@@ -1,85 +1,102 @@
-// frontend/js/app.js
-import { initThreeJS } from './three_viz.js';
+// Dashboard logic. Everything shown here comes from the API: no simulated values.
 
-// Module scripts are deferred by default, DOM is already ready.
-const navItems = document.querySelectorAll('.nav-item');
-const pages = document.querySelectorAll('.page');
+const $ = (id) => document.getElementById(id);
+const nice = (s) => s.replaceAll('_', ' ').replace(/^./, (c) => c.toUpperCase());
 
-function switchPage(pageId) {
-    pages.forEach(p => p.classList.remove('active'));
-    navItems.forEach(n => n.classList.remove('active'));
-    
-    document.getElementById(`page-${pageId}`).classList.add('active');
-    document.querySelector(`.nav-item[data-page="${pageId}"]`).classList.add('active');
-}
-
-navItems.forEach(item => {
+document.querySelectorAll('.nav-item').forEach((item) => {
     item.addEventListener('click', () => {
-        switchPage(item.dataset.page);
+        document.querySelectorAll('.page, .nav-item').forEach((e) => e.classList.remove('active'));
+        $(`page-${item.dataset.page}`).classList.add('active');
+        item.classList.add('active');
     });
 });
 
-// 2. Init 3D Visualizer on Overview page
-initThreeJS('bg-canvas');
+// The 3D background loads from a CDN. If that fails, the dashboard still works.
+import('./three_viz.js').then((m) => m.initThreeJS('bg-canvas')).catch((e) => console.warn('3D view unavailable', e));
 
-// 3. Header Metrics Mock
-setInterval(() => {
-    const elSess = document.getElementById('m-sess');
-    const elTick = document.getElementById('m-tick');
-    const elOps = document.getElementById('m-ops');
-    if(elSess) elSess.textContent = 2 + Math.floor(Math.random() * 5);
-    if(elTick) elTick.textContent = 4 + Math.floor(Math.random() * 10);
-    if(elOps) elOps.textContent = 95 + Math.floor(Math.random() * 150);
-}, 4500);
-
-// 4. Telemetry Event Feed logic
-const EVENTS = [
-    {t:'sys', m:'COG planning_node: Gemini decomposed query', src:'COG'},
-    {t:'sys', m:'DTB: XADD×11 to Redis streams | fan-out dispatched', src:'DTB'},
-    {t:'warn',m:'DSW geological_expert: GSI survey data partial', src:'DSW-1'},
-    {t:'sys', m:'SVB: ephemeral token issued | ttl=300s', src:'SVB'}
-];
-let evIdx = 0; 
-const feedEl = document.getElementById('feed-rows');
-
-function addEvent(msg, type, src) {
-    if(!feedEl) return;
-    const now = new Date(), time = now.toTimeString().slice(0,8);
-    const bMap = {sys:'b-sys', warn:'b-warn', heal:'b-heal', err:'b-err', info:'b-info'};
-    const lMap = {sys:'SYS', warn:'WARN', heal:'HEAL', err:'ERR', info:'COG'};
-    
-    const row = document.createElement('div'); 
-    row.className = 'frow';
-    row.innerHTML = `<span class="ftime">${time}</span>
-        <span class="fbadge ${bMap[type]}">${lMap[type]}</span>
-        <span class="fmsg">${msg}</span>
-        <span class="fsrc">${src||''}</span>`;
-        
-    feedEl.appendChild(row);
-    while(feedEl.children.length > 50) feedEl.removeChild(feedEl.firstChild);
+// ── Status, counters and heartbeats ─────────────────────────────────────────
+async function refresh() {
+    try {
+        const [health, metrics, agents] = await Promise.all(
+            ['health', 'metrics', 'agents'].map((p) => fetch(`/v1/${p}`).then((r) => r.json())));
+        $('status-text').textContent = health.status === 'healthy'
+            ? `All ${health.workers_total} agents online` : `${health.workers_online ?? 0} agents online`;
+        for (const [k, v] of Object.entries(metrics)) if ($(`m-${k}`)) $(`m-${k}`).textContent = v;
+        $('agent-list').replaceChildren(...agents.map((a) => {
+            const row = el('div', 'ac');
+            const text = el('div');
+            text.append(el('div', 'ac-name', nice(a.id)), el('div', 'ac-desc', `queue: ${a.id}`));
+            const state = el('div', 'ac-val', a.online ? 'ONLINE' : 'OFFLINE');
+            state.style.color = a.online ? 'var(--dtb)' : 'var(--svb, #ff453a)';
+            row.append(text, state);
+            return row;
+        }));
+    } catch {
+        $('status-text').textContent = 'API not reachable';
+    }
 }
+function el(tag, cls = '', text = '') {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text) e.textContent = text;
+    return e;
+}
+refresh();
+setInterval(refresh, 4000);
 
-setInterval(() => {
-    const e = EVENTS[evIdx++ % EVENTS.length];
-    addEvent(e.m, e.t, e.src);
-}, 4000);
-
-// 5. Expose specific functions to window for onclick handlers
-window.setQ = function(el) {
-    const qinput = document.getElementById('qinput');
-    if(qinput) qinput.value = `Viability analysis: ${el.textContent} for India GPU semiconductor manufacturing`;
+// ── Live events ─────────────────────────────────────────────────────────────
+const BADGE = { low: ['b-sys', 'OK'], medium: ['b-warn', 'WARN'], high: ['b-err', 'FAIL'], critical: ['b-err', 'FAIL'] };
+new EventSource('/v1/events').onmessage = ({ data }) => {
+    const e = JSON.parse(data);
+    const [cls, label] = BADGE[e.severity] || BADGE.low;
+    let detail = '';
+    try { detail = Object.entries(JSON.parse(e.detail)).map(([k, v]) => `${k}=${typeof v === 'object' ? JSON.stringify(v) : v}`).join('  '); } catch { /* plain text */ }
+    const row = el('div', 'frow');
+    row.append(
+        el('span', 'ftime', new Date(e.timestamp + 'Z').toLocaleTimeString('en-GB')),
+        el('span', `fbadge ${e.event_type === 'job_requeued' ? 'b-heal' : cls}`, e.event_type === 'job_requeued' ? 'RETRY' : label),
+        el('span', 'fmsg', `${nice(e.event_type)}  ${detail}`.slice(0, 220)),
+        el('span', 'fsrc', e.source));
+    $('feed-rows').prepend(row);
+    while ($('feed-rows').children.length > 100) $('feed-rows').lastChild.remove();
 };
 
-window.simulateFault = function() {
-    addEvent('⚠ mcp_timeout | worker=logistics_coordinator | tool=get_port_data', 'err', 'DTB');
-    setTimeout(() => addEvent('TKT-A3F7B2 | strategy=use_alternate_tool | fallback=trade-api-fallback', 'heal', 'THA'), 1000);
-    setTimeout(() => addEvent('Healing complete | confidence adjusted', 'info', 'COG'), 2500);
-    alert("Fault Simulated! Check Telemetry Hub.");
-};
+// ── Ask a question ──────────────────────────────────────────────────────────
+window.setQ = (chip) => { $('qinput').value = chip.textContent; };
 
-window.runQuery = function() {
-    const resBox = document.querySelector('.res-box');
-    if(resBox) resBox.style.display = 'block';
-    const resBody = document.getElementById('res-body');
-    if(resBody) resBody.innerHTML = "Executing query across 11 agents...\n[OK] Geological Expert\n[OK] Fab Locator\n[WARN] Logistics - Port Data Timeout\n[OK] THA Healed - Used Fallback\n\nBlueprint successfully synthesized.";
+window.runQuery = async () => {
+    const query = $('qinput').value.trim();
+    const box = document.querySelector('.res-box');
+    box.style.display = 'block';
+    if (query.length < 10) { show('Please write a longer question.', 'CHECK', ''); return; }
+
+    $('run-btn').disabled = true;
+    show('Agents are working...', 'RUNNING', '');
+    try {
+        const metadata = $('fault').checked ? { inject_fault: 'supply_chain_forecaster' } : {};
+        const res = await fetch('/v1/supply-chain/analyze', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query, metadata }) });
+        const d = await res.json();
+        if (!d.agents) throw new Error(d.detail?.[0]?.msg || d.detail || d.error || 'Request failed');
+
+        const lines = [d.plan_reasoning, ''];
+        for (const a of d.agents) {
+            const tries = a.retry_count ? `, recovered on try ${a.retry_count + 1}` : '';
+            lines.push(`${a.status === 'completed' ? '[OK]  ' : '[FAIL]'} ${nice(a.worker_type)} (${a.mcp_calls.length} tools, ${Math.round(a.execution_ms)} ms${tries})`,
+                       `       ${a.summary || a.error_message}`);
+        }
+        if (d.mode === 'llm') lines.push('', d.blueprint.executive_summary, '', `Viability: ${d.viability_score}/10`);
+        else lines.push('', 'No LLM key is set, so this report is joined by rules and has no viability score.');
+        show(lines.join('\n'), `${d.status.toUpperCase()} in ${(d.processing_time_ms / 1000).toFixed(1)} s`, d.blueprint?.title);
+    } catch (e) {
+        show(String(e.message || e), 'ERROR', '');
+    }
+    $('run-btn').disabled = false;
+    refresh();
 };
+function show(text, status, title) {
+    $('res-body').textContent = text;
+    $('res-body').style.whiteSpace = 'pre-wrap';
+    $('res-status').textContent = status;
+    $('res-title').textContent = title || 'Result';
+}

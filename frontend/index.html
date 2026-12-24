@@ -36,7 +36,7 @@
     </div>
 
     <div class="status-badge">
-      <div class="pulse-dot"></div> System Operational
+      <div class="pulse-dot"></div> <span id="status-text">Connecting...</span>
     </div>
   </nav>
 
@@ -49,27 +49,15 @@
       <div class="page-header" style="background: transparent; border: none;">
         <div>
           <div class="page-title">Neural Architecture Overview</div>
-          <div class="page-subtitle">Live graph & system health</div>
+          <div class="page-subtitle">Counters come from Redis, not placeholders</div>
         </div>
       </div>
       <div class="page-content" style="pointer-events: none;">
         <div class="metrics-grid">
-          <div class="metric-card">
-            <div class="m-val" id="m-sess" style="color:var(--gia)">3</div>
-            <div class="m-lbl">Active Sessions</div>
-          </div>
-          <div class="metric-card">
-            <div class="m-val" id="m-tick" style="color:var(--tha)">7</div>
-            <div class="m-lbl">THA Tickets</div>
-          </div>
-          <div class="metric-card">
-            <div class="m-val" id="m-ops" style="color:var(--dtb)">142</div>
-            <div class="m-lbl">Ops / Min</div>
-          </div>
-          <div class="metric-card">
-            <div class="m-val" style="color:var(--cog)">99.8%</div>
-            <div class="m-lbl">Uptime</div>
-          </div>
+          <div class="metric-card"><div class="m-val" id="m-requests" style="color:var(--gia)">0</div><div class="m-lbl">Questions asked</div></div>
+          <div class="metric-card"><div class="m-val" id="m-jobs_completed" style="color:var(--dtb)">0</div><div class="m-lbl">Agent jobs done</div></div>
+          <div class="metric-card"><div class="m-val" id="m-retries" style="color:var(--tha)">0</div><div class="m-lbl">Retries</div></div>
+          <div class="metric-card"><div class="m-val" id="m-workers_online" style="color:var(--cog)">0</div><div class="m-lbl">Agents online</div></div>
         </div>
       </div>
     </div>
@@ -79,29 +67,13 @@
       <div class="page-header">
         <div>
           <div class="page-title">Domain Specialist Workers</div>
-          <div class="page-subtitle">Status & pipeline health</div>
+          <div class="page-subtitle">Each agent has its own Redis queue</div>
         </div>
       </div>
       <div class="page-content">
-        <div class="grid-2">
-          <div class="panel">
-            <div class="panel-title">Active AI Agents</div>
-            <div class="agent-cards">
-              <div class="ac"><div class="ac-icon" style="background:rgba(0,212,255,.1);color:var(--gia)">GIA</div><div><div class="ac-name">Gateway Interface Agent</div><div class="ac-desc">HTTP entry point</div></div><div class="ac-val" style="color:var(--gia)">14ms</div></div>
-              <div class="ac"><div class="ac-icon" style="background:rgba(191,90,242,.1);color:var(--cog)">COG</div><div><div class="ac-name">Central Orchestration Graph</div><div class="ac-desc">AI state machine</div></div><div class="ac-val" style="color:var(--cog)">2.8s</div></div>
-              <div class="ac"><div class="ac-icon" style="background:rgba(48,209,88,.1);color:var(--dtb)">DTB</div><div><div class="ac-name">Distributed Task Broker</div><div class="ac-desc">Redis Streams</div></div><div class="ac-val" style="color:var(--dtb)">95ms</div></div>
-              <div class="ac"><div class="ac-icon" style="background:rgba(255,214,10,.1);color:var(--tha)">THA</div><div><div class="ac-name">Telemetry & Healing</div><div class="ac-desc">Kafka watchdog</div></div><div class="ac-val" style="color:var(--tha)">7 tkts</div></div>
-            </div>
-          </div>
-          <div class="panel">
-            <div class="panel-title">11 DSW Workers</div>
-            <div class="agent-cards">
-              <div class="ac"><div class="ac-icon" style="background:rgba(59,130,246,.1);color:#3b82f6">GEO</div><div><div class="ac-name">Geological Expert</div><div class="ac-desc">HPQ deposits, rare earth</div></div><div class="ac-val" style="color:#3b82f6">ONLINE</div></div>
-              <div class="ac"><div class="ac-icon" style="background:rgba(59,130,246,.1);color:#3b82f6">LOG</div><div><div class="ac-name">Logistics Coordinator</div><div class="ac-desc">Ports, transport routes</div></div><div class="ac-val" style="color:#3b82f6">ONLINE</div></div>
-              <div class="ac"><div class="ac-icon" style="background:rgba(59,130,246,.1);color:#3b82f6">FAB</div><div><div class="ac-name">Fab Locator</div><div class="ac-desc">Semiconductor fabs, OSAT</div></div><div class="ac-val" style="color:#3b82f6">ONLINE</div></div>
-              <div style="text-align:center; padding: 10px; color: var(--dim); font-size: 11px;">+ 8 more specialists running</div>
-            </div>
-          </div>
+        <div class="panel">
+          <div class="panel-title">11 specialist agents (live heartbeat)</div>
+          <div class="agent-cards" id="agent-list"></div>
         </div>
       </div>
     </div>
@@ -111,7 +83,7 @@
       <div class="page-header">
         <div>
           <div class="page-title">Query Terminal</div>
-          <div class="page-subtitle">Submit analysis jobs</div>
+          <div class="page-subtitle">Tools return sample data, so treat answers as a demo</div>
         </div>
       </div>
       <div class="page-content" style="max-width: 800px; margin: 0 auto; width: 100%;">
@@ -120,15 +92,16 @@
           <div class="presets">
             <div class="pchip" onclick="setQ(this)">HPQ deposits Tamil Nadu</div>
             <div class="pchip" onclick="setQ(this)">Copper foil logistics South India</div>
-            <div class="pchip" onclick="setQ(this)">Fab locator Chennai OSAT</div>
+            <div class="pchip" onclick="setQ(this)">Full viability report for gallium in Karnataka</div>
           </div>
-          <button class="btn btn-primary" style="width: 100%; margin-top: 20px;" onclick="runQuery()">DISPATCH TO COG</button>
+          <label style="display:block;margin-top:16px;font-size:13px;color:var(--dim)"><input type="checkbox" id="fault"> Break one agent on its first try, to watch the retry</label>
+          <button class="btn btn-primary" id="run-btn" style="width: 100%; margin-top: 16px;" onclick="runQuery()">ASK THE AGENTS</button>
         </div>
 
         <div class="res-box">
           <div class="res-hdr">
-            <span>Blueprint Result</span>
-            <span style="color:var(--dtb)">SUCCESS</span>
+            <span id="res-title">Result</span>
+            <span id="res-status"></span>
           </div>
           <div class="res-body" id="res-body">Waiting for query execution...</div>
         </div>
@@ -140,10 +113,7 @@
       <div class="page-header">
         <div>
           <div class="page-title">Telemetry Hub</div>
-          <div class="page-subtitle">Kafka Event Stream</div>
-        </div>
-        <div class="header-actions">
-          <button class="btn btn-danger" onclick="simulateFault()">⚡ Inject Timeout Fault</button>
+          <div class="page-subtitle">Real events from the queue and the agents</div>
         </div>
       </div>
       <div class="page-content" style="padding: 20px;">

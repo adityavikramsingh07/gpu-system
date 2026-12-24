@@ -48,6 +48,8 @@ async def execute_tools_parallel(url, token, required_tools, params, mcp_server_
                     else:
                         results[tool_name] = res
     except Exception as e:
+        while isinstance(e, BaseExceptionGroup):      # show the real cause, not "errors in a TaskGroup"
+            e = e.exceptions[0]
         for tool_name in required_tools:
-            results[tool_name] = f"CONNECTION_ERROR: {str(e)}"
+            results[tool_name] = f"CONNECTION_ERROR: {type(e).__name__}: {e}"
     return results, mcp_calls

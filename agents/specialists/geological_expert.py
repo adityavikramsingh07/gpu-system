@@ -7,11 +7,12 @@ Geological Survey & Mineral Expert DSW Agent utilizing the Parallel StateGraph a
 from typing import List
 from orchestration.cog.state_schema import DSWWorkerType
 from agents.specialists.base_dsw import BaseDSW
+from core_services.svb import WORKER_SCOPE_POLICY
 
 class GeologicalExpertDSW(BaseDSW):
     worker_type = DSWWorkerType.GEOLOGICAL_EXPERT
     mcp_server_id = "geological-mcp-server"
-    required_scopes = ["read", "execute"]
+    required_scopes = WORKER_SCOPE_POLICY["geological_expert"]
 
     def get_system_prompt(self, region_focus: str, material_focus: str) -> str:
         return (

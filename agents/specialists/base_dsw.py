@@ -21,6 +21,7 @@ from orchestration.cog.state_schema import DSWResult, DSWWorkerType
 from core_services.svb import SecureVaultBroker, request_mcp_credentials
 from core_services.kafka_streams import KafkaStreamManager, KafkaTopic
 
+from utils.telemetry import emit_telemetry_event
 from agents.specialists.dsw_workflow.workflow import dsw_graph
 
 
@@ -148,7 +149,4 @@ class BaseDSW(ABC):
             "error_msg":    str(error),
             "timestamp":    datetime.utcnow().isoformat(),
         }
-        try:
-            self.kafka.publish(KafkaTopic.AGENT_FAULTS, event, key=session_id)
-        except Exception:
-            pass
+        emit_telemetry_event(event, topic=KafkaTopic.AGENT_FAULTS)

@@ -7,11 +7,12 @@ Human Capital & Workforce Analyst DSW Agent utilizing the Parallel StateGraph ar
 from typing import List
 from orchestration.cog.state_schema import DSWWorkerType
 from agents.specialists.base_dsw import BaseDSW
+from core_services.svb import WORKER_SCOPE_POLICY
 
 class WorkforceAnalystDSW(BaseDSW):
     worker_type = DSWWorkerType.WORKFORCE_ANALYST
     mcp_server_id = "workforce-mcp-server"
-    required_scopes = ["read", "execute"]
+    required_scopes = WORKER_SCOPE_POLICY["workforce_analyst"]
 
     def get_system_prompt(self, region_focus: str, material_focus: str) -> str:
         return (

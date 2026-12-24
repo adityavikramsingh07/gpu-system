@@ -7,11 +7,12 @@ Semiconductor Fab Site Locator DSW Agent utilizing the Parallel StateGraph archi
 from typing import List
 from orchestration.cog.state_schema import DSWWorkerType
 from agents.specialists.base_dsw import BaseDSW
+from core_services.svb import WORKER_SCOPE_POLICY
 
 class FabLocatorDSW(BaseDSW):
     worker_type = DSWWorkerType.FAB_LOCATOR
     mcp_server_id = "fab-mcp-server"
-    required_scopes = ["read", "execute"]
+    required_scopes = WORKER_SCOPE_POLICY["fab_locator"]
 
     def get_system_prompt(self, region_focus: str, material_focus: str) -> str:
         return (

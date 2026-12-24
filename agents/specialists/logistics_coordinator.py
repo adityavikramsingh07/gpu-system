@@ -7,11 +7,12 @@ Global Logistics & Transport Coordinator DSW Agent utilizing the Parallel StateG
 from typing import List
 from orchestration.cog.state_schema import DSWWorkerType
 from agents.specialists.base_dsw import BaseDSW
+from core_services.svb import WORKER_SCOPE_POLICY
 
 class LogisticsCoordinatorDSW(BaseDSW):
     worker_type = DSWWorkerType.LOGISTICS_COORDINATOR
     mcp_server_id = "logistics-mcp-server"
-    required_scopes = ["read", "execute"]
+    required_scopes = WORKER_SCOPE_POLICY["logistics_coordinator"]
 
     def get_system_prompt(self, region_focus: str, material_focus: str) -> str:
         return (

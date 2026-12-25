@@ -2,144 +2,61 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>GPU Supply Chain MAS</title>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/main.css">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GPU Supply Chain Agents</title>
+<meta name="description" content="Eleven agents work through Redis queues to answer a question about sourcing GPU materials in India. Watch them live.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect x='3' y='3' width='10' height='10' rx='1.5' fill='%23b4532a'/><path d='M5.5 0v3M8 0v3M10.5 0v3M5.5 13v3M8 13v3M10.5 13v3M0 5.5h3M0 8h3M0 10.5h3M13 5.5h3M13 8h3M13 10.5h3' stroke='%23b4532a'/></svg>">
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-
-<div id="app">
-  <!-- SIDEBAR -->
-  <nav id="sidebar">
-    <div class="logo-area">
-      <div class="logo-hex"></div>
-      <div>
-        <div class="logo-name">GPU Supply Chain MAS</div>
-        <div class="logo-sub">Command Center</div>
-      </div>
-    </div>
-    
-    <div class="nav-menu">
-      <div class="nav-item active" data-page="overview">
-        <span class="nav-icon">📊</span> Overview
-      </div>
-      <div class="nav-item" data-page="agents">
-        <span class="nav-icon">🤖</span> Agents & Workers
-      </div>
-      <div class="nav-item" data-page="terminal">
-        <span class="nav-icon">🖥️</span> Query Terminal
-      </div>
-      <div class="nav-item" data-page="telemetry">
-        <span class="nav-icon">📡</span> Telemetry Hub
-      </div>
-    </div>
-
-    <div class="status-badge">
-      <div class="pulse-dot"></div> <span id="status-text">Connecting...</span>
-    </div>
+<header>
+  <div>
+    <h1>GPU Supply Chain Agents</h1>
+    <p>Ask about sourcing GPU materials in India. Up to 11 agents look into it and send back one report.</p>
+  </div>
+  <nav>
+    <span id="health" class="health" role="status">Connecting…</span>
+    <a href="https://github.com/adityavikramsingh07/gpu-system">Code on GitHub</a>
   </nav>
+</header>
 
-  <!-- MAIN CONTENT -->
-  <main id="main-content">
-    
-    <!-- PAGE 1: OVERVIEW -->
-    <div id="page-overview" class="page active">
-      <canvas id="bg-canvas"></canvas>
-      <div class="page-header" style="background: transparent; border: none;">
-        <div>
-          <div class="page-title">Neural Architecture Overview</div>
-          <div class="page-subtitle">Counters come from Redis, not placeholders</div>
-        </div>
-      </div>
-      <div class="page-content" style="pointer-events: none;">
-        <div class="metrics-grid">
-          <div class="metric-card"><div class="m-val" id="m-requests" style="color:var(--gia)">0</div><div class="m-lbl">Questions asked</div></div>
-          <div class="metric-card"><div class="m-val" id="m-jobs_completed" style="color:var(--dtb)">0</div><div class="m-lbl">Agent jobs done</div></div>
-          <div class="metric-card"><div class="m-val" id="m-retries" style="color:var(--tha)">0</div><div class="m-lbl">Retries</div></div>
-          <div class="metric-card"><div class="m-val" id="m-workers_online" style="color:var(--cog)">0</div><div class="m-lbl">Agents online</div></div>
-        </div>
-      </div>
+<main>
+  <form id="ask">
+    <label for="question">Your question</label>
+    <textarea id="question" rows="2" maxlength="4096" required minlength="10">Full viability report for gallium in Karnataka</textarea>
+    <div class="examples" id="examples">
+      <span>Try:</span>
+      <button type="button">HPQ deposits in Tamil Nadu</button>
+      <button type="button">Copper foil logistics in South India</button>
+      <button type="button">Full viability report for gallium in Karnataka</button>
     </div>
-
-    <!-- PAGE 2: AGENTS -->
-    <div id="page-agents" class="page">
-      <div class="page-header">
-        <div>
-          <div class="page-title">Domain Specialist Workers</div>
-          <div class="page-subtitle">Each agent has its own Redis queue</div>
-        </div>
-      </div>
-      <div class="page-content">
-        <div class="panel">
-          <div class="panel-title">11 specialist agents (live heartbeat)</div>
-          <div class="agent-cards" id="agent-list"></div>
-        </div>
-      </div>
+    <div class="send">
+      <label class="check"><input type="checkbox" id="fault"> Make one agent fail first, to watch it recover</label>
+      <button id="run" class="primary">Ask the agents</button>
     </div>
+    <p class="note">The agents and queues are real. The facts are sample data, so please do not use them for decisions.</p>
+  </form>
 
-    <!-- PAGE 3: TERMINAL -->
-    <div id="page-terminal" class="page">
-      <div class="page-header">
-        <div>
-          <div class="page-title">Query Terminal</div>
-          <div class="page-subtitle">Tools return sample data, so treat answers as a demo</div>
-        </div>
-      </div>
-      <div class="page-content" style="max-width: 800px; margin: 0 auto; width: 100%;">
-        <div class="query-box">
-          <textarea id="qinput" placeholder="Enter supply chain query (e.g. Viability report for sourcing HPQ in Southern India)..."></textarea>
-          <div class="presets">
-            <div class="pchip" onclick="setQ(this)">HPQ deposits Tamil Nadu</div>
-            <div class="pchip" onclick="setQ(this)">Copper foil logistics South India</div>
-            <div class="pchip" onclick="setQ(this)">Full viability report for gallium in Karnataka</div>
-          </div>
-          <label style="display:block;margin-top:16px;font-size:13px;color:var(--dim)"><input type="checkbox" id="fault"> Break one agent on its first try, to watch the retry</label>
-          <button class="btn btn-primary" id="run-btn" style="width: 100%; margin-top: 16px;" onclick="runQuery()">ASK THE AGENTS</button>
-        </div>
+  <ol id="steps" class="steps" aria-label="Progress">
+    <li data-step="plan">Plan</li>
+    <li data-step="send">Send to queues</li>
+    <li data-step="work">Agents work</li>
+    <li data-step="report">Write report</li>
+  </ol>
 
-        <div class="res-box">
-          <div class="res-hdr">
-            <span id="res-title">Result</span>
-            <span id="res-status"></span>
-          </div>
-          <div class="res-body" id="res-body">Waiting for query execution...</div>
-        </div>
-      </div>
-    </div>
+  <section aria-labelledby="agents-title">
+    <h2 id="agents-title">Agents</h2>
+    <div id="agents" class="agents"></div>
+  </section>
 
-    <!-- PAGE 4: TELEMETRY -->
-    <div id="page-telemetry" class="page">
-      <div class="page-header">
-        <div>
-          <div class="page-title">Telemetry Hub</div>
-          <div class="page-subtitle">Real events from the queue and the agents</div>
-        </div>
-      </div>
-      <div class="page-content" style="padding: 20px;">
-        <div class="feed-container">
-          <div class="feed-hdr">
-            <span>Time</span><span>Type</span><span>Event Description</span><span>Source</span>
-          </div>
-          <div class="feed-rows" id="feed-rows">
-            <!-- Populated by JS -->
-          </div>
-        </div>
-      </div>
-    </div>
+  <section id="report" class="report" aria-live="polite" hidden></section>
 
-  </main>
-</div>
-
-<!-- THREE.JS IMPORT MAP -->
-<script type="importmap">
-  {
-    "imports": {
-      "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
-      "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
-    }
-  }
-</script>
-<script type="module" src="js/app.js"></script>
+  <section aria-labelledby="log-title">
+    <h2 id="log-title">Live log</h2>
+    <p id="counters" class="counters"></p>
+    <div id="log" class="log" tabindex="0" role="log" aria-live="off"></div>
+  </section>
+</main>
+<script src="app.js"></script>
 </body>
 </html>

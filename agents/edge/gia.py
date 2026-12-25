@@ -33,11 +33,11 @@ import os
 import re
 import time
 import uuid
-from datetime import datetime
+from utils.clock import utcnow
 from pathlib import Path
 from typing import Any, AsyncGenerator, Dict, List, Optional
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, field_validator
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.concurrency import run_in_threadpool
@@ -117,7 +117,7 @@ class GIAResponse(BaseModel):
     plan_reasoning:       str              = ""
     agents:               List[Dict[str, Any]] = Field(default_factory=list)
     error:                Optional[str]    = None
-    generated_at:         str              = Field(default_factory=lambda: datetime.utcnow().isoformat())
+    generated_at:         str              = Field(default_factory=lambda: utcnow().isoformat())
 
 
 # ============================================================================

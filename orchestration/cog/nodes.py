@@ -23,9 +23,8 @@ from __future__ import annotations
 import json
 import os
 import time
-import uuid
-from datetime import datetime
-from typing import Any, Dict, List, Optional
+from utils.clock import utcnow
+from typing import Any, Dict, List
 
 from langchain_core.messages import SystemMessage, HumanMessage
 
@@ -188,7 +187,7 @@ def planning_node(state: COGState) -> Dict[str, Any]:
             "plan_steps":        plan_steps,
             "planner_reasoning": reasoning,
             "telemetry_events":  [planning_event],
-            "started_at":        datetime.utcnow().isoformat(),
+            "started_at":        utcnow().isoformat(),
         }
 
 
@@ -294,7 +293,7 @@ def fan_out_node(state: COGState) -> Dict[str, Any]:
         return {
             "workflow_phase":   WorkflowPhase.EXECUTING,
             "active_job_ids":   job_ids,
-            "dispatched_at":    datetime.utcnow().isoformat(),
+            "dispatched_at":    utcnow().isoformat(),
             "telemetry_events": dispatch_events,
         }
 
@@ -483,7 +482,7 @@ def synthesis_node(state: COGState) -> Dict[str, Any]:
         return {
             "workflow_phase":       WorkflowPhase.RESPONDING,
             "synthesized_blueprint": blueprint,
-            "completed_at":         datetime.utcnow().isoformat(),
+            "completed_at":         utcnow().isoformat(),
             "telemetry_events":     [synth_event],
         }
 

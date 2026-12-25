@@ -47,8 +47,8 @@ import os
 import time
 import uuid
 from contextlib import contextmanager
-from datetime import datetime
-from typing import Any, Callable, Dict, List, Optional, TypeVar
+from utils.clock import utcnow
+from typing import Any, Callable, Optional, TypeVar
 
 # OpenTelemetry core
 from opentelemetry import trace, metrics
@@ -323,7 +323,6 @@ def trace_agent_execution(
                 span.set_attribute("function_name", func.__name__)
 
                 t_start    = time.perf_counter()
-                status     = "success"
                 error_type = ""
 
                 try:
@@ -358,7 +357,6 @@ def trace_agent_execution(
 
                 except Exception as e:
                     elapsed_ms = (time.perf_counter() - t_start) * 1000
-                    status     = "failed"
                     error_type = type(e).__name__
 
                     span.set_attribute("execution_latency_ms", round(elapsed_ms, 2))
@@ -418,7 +416,6 @@ def trace_mcp_tool_call(
     """
     tracer  = get_tracer()
     t_start = time.perf_counter()
-    status  = "success"
 
     with tracer.start_as_current_span(f"mcp.{tool_name}") as span:
         # ── Mandatory MCP span attributes ────────────────────────────────────
@@ -486,7 +483,7 @@ def emit_telemetry_event(
 
     # Convert to dict if Pydantic model
     if hasattr(event, "dict"):
-        event_dict = event.dict()
+        event_dict = event.model_dump()
         # Convert datetime/enum to str for JSON serialization
         for k, v in event_dict.items():
             if hasattr(v, "isoformat"):
@@ -548,7 +545,7 @@ class StructuredJSONFormatter(logging.Formatter):
         ctx          = current_span.get_span_context() if current_span else None
 
         log_entry = {
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": utcnow().isoformat(),
             "level":     record.levelname,
             "service":   os.environ.get("OTEL_SERVICE_NAME", "gpu-supply-chain-mas"),
             "logger":    record.name,

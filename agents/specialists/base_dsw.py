@@ -14,7 +14,7 @@ import os
 import time
 import uuid
 from abc import ABC, abstractmethod
-from datetime import datetime
+from utils.clock import utcnow
 from typing import List, Optional
 
 from orchestration.cog.state_schema import DSWResult, DSWWorkerType
@@ -147,6 +147,6 @@ class BaseDSW(ABC):
             "trace_id":     trace_id,
             "mcp_server_id": self.mcp_server_id,
             "error_msg":    str(error),
-            "timestamp":    datetime.utcnow().isoformat(),
+            "timestamp":    utcnow().isoformat(),
         }
         emit_telemetry_event(event, topic=KafkaTopic.AGENT_FAULTS)

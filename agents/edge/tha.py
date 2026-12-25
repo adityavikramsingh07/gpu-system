@@ -47,7 +47,8 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime
+from utils.clock import utcnow
 from enum import Enum
 from typing import Any, Callable, Dict, List, Optional
 
@@ -128,7 +129,7 @@ class RemediationTicket:
     Analogous to a Jira ticket but fully automated and machine-readable.
     """
     ticket_id:      str       = field(default_factory=lambda: f"TKT-{uuid.uuid4().hex[:6].upper()}")
-    created_at:     str       = field(default_factory=lambda: datetime.utcnow().isoformat())
+    created_at:     str       = field(default_factory=lambda: utcnow().isoformat())
     severity:       str       = "medium"
     fault_type:     str       = ""
     affected_worker: str      = ""
@@ -392,7 +393,7 @@ class TelemetryHealingAgent:
             "fallback_server":   fallback_server,
             "remediation_query": self._build_remediation_query(fault_type, event),
             "ticket_id":         ticket.ticket_id,
-            "injected_at":       datetime.utcnow().isoformat(),
+            "injected_at":       utcnow().isoformat(),
             "applied":           False,
             "session_id":        session_id,
         }
@@ -442,7 +443,7 @@ class TelemetryHealingAgent:
         to append the injection to the tha_injections field.
         """
         try:
-            from orchestration.cog.state_schema import THAInjection, DSWWorkerType, HealingStrategy
+            from orchestration.cog.state_schema import THAInjection, HealingStrategy
 
             tha_inj = THAInjection(
                 injection_id      = injection["injection_id"],
@@ -500,7 +501,7 @@ class TelemetryHealingAgent:
                             if deadline_str:
                                 try:
                                     deadline = datetime.fromisoformat(deadline_str)
-                                    if datetime.utcnow() > deadline:
+                                    if utcnow() > deadline:
                                         # Silent timeout — emit synthetic fault
                                         fault = {
                                             "event_type":  "job_timeout",
@@ -549,7 +550,7 @@ class TelemetryHealingAgent:
         """Generate human-readable ticket description."""
         worker = event.get("worker_type", "unknown")
         job_id = event.get("job_id", "N/A")
-        ts     = datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")
+        ts     = utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")
 
         descriptions = {
             FaultType.MCP_TIMEOUT:
@@ -590,7 +591,7 @@ class TelemetryHealingAgent:
             return False
         try:
             event_time = datetime.fromisoformat(event_time_str)
-            age_s = (datetime.utcnow() - event_time).total_seconds()
+            age_s = (utcnow() - event_time).total_seconds()
             return age_s > self.SLA_THRESHOLD_SECONDS
         except (ValueError, TypeError):
             return False

@@ -1,6 +1,6 @@
 import asyncio
 import time
-from datetime import datetime
+from utils.clock import utcnow
 from orchestration.cog.state_schema import MCPToolCall
 from mcp.client.sse import sse_client
 from mcp.client.session import ClientSession
@@ -11,7 +11,7 @@ async def async_call_tool(session, tool_name, params, mcp_server_id, mcp_calls_r
     call_record = MCPToolCall(
         tool_name=tool_name,
         server_id=mcp_server_id,
-        invoked_at=datetime.utcnow()
+        invoked_at=utcnow()
     )
     try:
         response = await session.call_tool(tool_name, arguments=params)

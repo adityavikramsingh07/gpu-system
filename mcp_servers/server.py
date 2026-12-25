@@ -71,6 +71,5 @@ mcp.add_tool(verify_semi_f49_compliance)
 mcp.add_tool(get_iso_certifications)
 
 if __name__ == "__main__":
-    import sys
     # To run SSE server, we use mcp.run()
     mcp.run(transport="sse")

@@ -8,10 +8,10 @@ structured logging (JSON), and Prometheus metrics export.
 import json
 import logging
 import time
-from typing import Dict, Any, Optional, Callable
+from typing import Optional
 from functools import wraps
 from contextlib import contextmanager
-from datetime import datetime
+from utils.clock import utcnow
 import uuid
 
 from opentelemetry import trace, metrics
@@ -20,8 +20,6 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 from opentelemetry.exporter.prometheus import PrometheusMetricReader
 from opentelemetry.sdk.metrics import MeterProvider
-from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
-from opentelemetry.exporter.prometheus import PrometheusMetricReader
 
 
 class StructuredLogger:
@@ -106,7 +104,7 @@ class StructuredLogger:
             JSON string ready for export to logs aggregator
         """
         log_entry = {
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": utcnow().isoformat(),
             "level": level,
             "service": self.service_name,
             "agent_id": self.agent_id,
@@ -244,7 +242,7 @@ def trace_agent_operation(
                     
                     # (Would use logger here if passed)
                     print(json.dumps({
-                        "timestamp": datetime.utcnow().isoformat(),
+                        "timestamp": utcnow().isoformat(),
                         "level": "INFO",
                         "trace_id": trace_id,
                         "agent_id": agent_id,
@@ -263,7 +261,7 @@ def trace_agent_operation(
                     
                     # Log error
                     print(json.dumps({
-                        "timestamp": datetime.utcnow().isoformat(),
+                        "timestamp": utcnow().isoformat(),
                         "level": "ERROR",
                         "trace_id": trace_id,
                         "agent_id": agent_id,
@@ -310,7 +308,7 @@ def trace_block(
         start_time = time.time()
         
         print(json.dumps({
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": utcnow().isoformat(),
             "level": "INFO",
             "trace_id": trace_id,
             "agent_id": agent_id,
@@ -326,7 +324,7 @@ def trace_block(
             span.set_attribute("execution_time_ms", elapsed_ms)
             
             print(json.dumps({
-                "timestamp": datetime.utcnow().isoformat(),
+                "timestamp": utcnow().isoformat(),
                 "level": "INFO",
                 "trace_id": trace_id,
                 "agent_id": agent_id,
@@ -342,7 +340,7 @@ def trace_block(
             span.set_attribute("exception", type(e).__name__)
             
             print(json.dumps({
-                "timestamp": datetime.utcnow().isoformat(),
+                "timestamp": utcnow().isoformat(),
                 "level": "ERROR",
                 "trace_id": trace_id,
                 "agent_id": agent_id,

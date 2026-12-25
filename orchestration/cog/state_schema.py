@@ -18,11 +18,12 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from utils.clock import utcnow
 from enum import Enum
-from typing import Annotated, Any, Dict, List, Optional, Union
+from typing import Annotated, Any, Dict, List, Optional
 from typing_extensions import TypedDict
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field
 import operator
 
 
@@ -101,7 +102,7 @@ class MCPToolCall(BaseModel):
     """Record of a single MCP tool invocation within a DSW."""
     tool_name:    str
     server_id:    str
-    invoked_at:   datetime = Field(default_factory=datetime.utcnow)
+    invoked_at:   datetime = Field(default_factory=utcnow)
     latency_ms:   float    = 0.0
     success:      bool     = True
     error_detail: Optional[str] = None
@@ -123,7 +124,7 @@ class DSWResult(BaseModel):
     retry_count:     int                       = 0
     error_message:   Optional[str]             = None
     fallback_used:   bool                      = False
-    completed_at:    datetime                  = Field(default_factory=datetime.utcnow)
+    completed_at:    datetime                  = Field(default_factory=utcnow)
 
     class Config:
         use_enum_values = True
@@ -132,7 +133,7 @@ class DSWResult(BaseModel):
 class TelemetryEvent(BaseModel):
     """Structured telemetry event published to Kafka `sys-events` topic."""
     event_id:     str           = Field(default_factory=lambda: str(uuid.uuid4()))
-    timestamp:    datetime      = Field(default_factory=datetime.utcnow)
+    timestamp:    datetime      = Field(default_factory=utcnow)
     session_id:   str           = ""
     trace_id:     str           = ""
     source_node:  str           = ""                     # Node or agent emitting this event
@@ -161,7 +162,7 @@ class THAInjection(BaseModel):
     fallback_server:   Optional[str]  = None
     remediation_query: Optional[str]  = None        # Revised query to re-dispatch
     ticket_id:         str            = Field(default_factory=lambda: f"TKT-{uuid.uuid4().hex[:6].upper()}")
-    injected_at:       datetime       = Field(default_factory=datetime.utcnow)
+    injected_at:       datetime       = Field(default_factory=utcnow)
     applied:           bool           = False       # Set True when COG acts on it
 
     class Config:
@@ -177,7 +178,7 @@ class GIARequest(BaseModel):
     region_context: str          = "India"
     materials:      List[str]    = Field(default_factory=list)    # Extracted material names
     priority:       int          = 5
-    received_at:    datetime     = Field(default_factory=datetime.utcnow)
+    received_at:    datetime     = Field(default_factory=utcnow)
     metadata:       Dict[str, Any] = Field(default_factory=dict)
 
 
@@ -199,7 +200,7 @@ class SynthesizedBlueprint(BaseModel):
     sources:            List[str]            = Field(default_factory=list)
     confidence_overall: float                = 0.0
     degraded_mode:      bool                 = False      # True if THA fallbacks were used
-    generated_at:       datetime             = Field(default_factory=datetime.utcnow)
+    generated_at:       datetime             = Field(default_factory=utcnow)
     processing_ms:      float                = 0.0
 
 
@@ -305,7 +306,7 @@ def initial_state(gia_request: GIARequest, trace_id: str) -> COGState:
         synthesized_blueprint = None,
         fatal_error       = None,
         warnings          = [],
-        started_at        = datetime.utcnow().isoformat(),
+        started_at        = utcnow().isoformat(),
         completed_at      = None,
     )
 

@@ -52,8 +52,9 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from utils.clock import utcnow
 from enum import Enum
-from typing import Any, Dict, List, Optional
+from typing import Dict, List
 
 
 # ============================================================================
@@ -181,7 +182,7 @@ class CredentialRequest:
     requested_scopes: List[str] = field(default_factory=list)
     requested_ttl_s: int       = 300         # 5 minutes default
     hmac_signature:  str       = ""          # HMAC-SHA256(request_id+task_id+worker_id)
-    issued_at:       str       = field(default_factory=lambda: datetime.utcnow().isoformat())
+    issued_at:       str       = field(default_factory=lambda: utcnow().isoformat())
 
 
 @dataclass
@@ -196,13 +197,13 @@ class EphemeralToken:
     mcp_server_id:   str       = ""
     granted_scopes:  List[str] = field(default_factory=list)
     token_value:     str       = ""          # Opaque bearer token (encrypted)
-    issued_at:       datetime  = field(default_factory=datetime.utcnow)
-    expires_at:      datetime  = field(default_factory=lambda: datetime.utcnow() + timedelta(minutes=5))
+    issued_at:       datetime  = field(default_factory=utcnow)
+    expires_at:      datetime  = field(default_factory=lambda: utcnow() + timedelta(minutes=5))
     ttl_seconds:     int       = 300
     audit_trail_id:  str       = ""          # Reference to vault audit log entry
 
     def is_expired(self) -> bool:
-        return datetime.utcnow() >= self.expires_at
+        return utcnow() >= self.expires_at
 
     def as_bearer_header(self) -> Dict[str, str]:
         """Format token as HTTP Authorization header for MCP server auth."""
@@ -324,7 +325,7 @@ class SecureVaultBroker:
         )
 
         # ── 7. Build and return EphemeralToken ──────────────────────────────
-        now     = datetime.utcnow()
+        now     = utcnow()
         token   = EphemeralToken(
             issued_to      = request.worker_id,
             mcp_server_id  = request.mcp_server_id,

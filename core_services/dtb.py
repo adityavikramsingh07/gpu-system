@@ -48,7 +48,7 @@ import os
 import time
 import uuid
 from dataclasses import dataclass, field, asdict
-from datetime import datetime, timedelta
+from utils.clock import utcnow
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
@@ -110,7 +110,7 @@ class TaskEnvelope:
     inject_fault:      bool               = False   # Demo only: fail the first attempt on purpose
 
     # Timestamps
-    created_at:        str                = field(default_factory=lambda: datetime.utcnow().isoformat())
+    created_at:        str                = field(default_factory=lambda: utcnow().isoformat())
 
     def to_redis_fields(self) -> Dict[str, str]:
         """Serialize to flat dict for Redis XADD."""
@@ -152,7 +152,7 @@ class DTBJobRecord:
     stream_id:    str               # Redis stream message ID for XACK
     status:       TaskStatus        = TaskStatus.QUEUED
     retry_count:  int               = 0
-    created_at:   str               = field(default_factory=lambda: datetime.utcnow().isoformat())
+    created_at:   str               = field(default_factory=lambda: utcnow().isoformat())
     claimed_at:   Optional[str]     = None
     completed_at: Optional[str]     = None
     result_data:  Optional[str]     = None   # JSON string
@@ -240,7 +240,7 @@ class DistributedTaskBroker:
             "stream_id":   stream_msg_id,
             "status":      TaskStatus.QUEUED.value,
             "retry_count": 0,
-            "created_at":  datetime.utcnow().isoformat(),
+            "created_at":  utcnow().isoformat(),
             "trace_id":    envelope.trace_id,
             "session_id":  envelope.session_id,
             "max_retries": envelope.max_retries,
@@ -296,7 +296,7 @@ class DistributedTaskBroker:
         job_key = f"{self.JOB_PREFIX}{job_id}"
         self.redis.hset(job_key, mapping={
             "status":     TaskStatus.CLAIMED.value,
-            "claimed_at": datetime.utcnow().isoformat(),
+            "claimed_at": utcnow().isoformat(),
             "stream_id":  stream_msg_id,
         })
 
@@ -321,14 +321,14 @@ class DistributedTaskBroker:
             "status":       TaskStatus.COMPLETED.value,
             "result_data":  json.dumps(result_data),
             "execution_ms": str(execution_ms),
-            "completed_at": datetime.utcnow().isoformat(),
+            "completed_at": utcnow().isoformat(),
         }
         self.redis.hset(f"{self.RESULT_PREFIX}{job_id}", mapping=result_payload)
         self.redis.expire(f"{self.RESULT_PREFIX}{job_id}", 3600)
 
         self.redis.hset(f"{self.JOB_PREFIX}{job_id}", mapping={
             "status":       TaskStatus.COMPLETED.value,
-            "completed_at": datetime.utcnow().isoformat(),
+            "completed_at": utcnow().isoformat(),
         })
 
         # Acknowledge to remove from PEL
@@ -390,13 +390,13 @@ class DistributedTaskBroker:
                 "worker_type":  worker_type,
                 "error_msg":    error_msg,
                 "retry_count":  str(retry_count),
-                "dlq_at":       datetime.utcnow().isoformat(),
+                "dlq_at":       utcnow().isoformat(),
             }
             self.redis.xadd(dlq_key, dlq_fields, maxlen=1000)
 
             self.redis.hset(job_key, mapping={
                 "status":       TaskStatus.DLQ.value,
-                "completed_at": datetime.utcnow().isoformat(),
+                "completed_at": utcnow().isoformat(),
                 "error_msg":    error_msg,
             })
 
@@ -464,7 +464,7 @@ class DistributedTaskBroker:
                 "worker_type":  worker_type,
                 "error_msg":    error_msg,
                 "retry_count":  retry_count,
-                "timestamp":    datetime.utcnow().isoformat(),
+                "timestamp":    utcnow().isoformat(),
             }
             producer.send("agent-faults", fault_event)
             producer.flush()

@@ -76,7 +76,7 @@ def healing_node(state: COGState) -> Dict[str, Any]:
     or directly to synthesis if all injections are PARTIAL_RESULT_ACCEPT.
     """
     from orchestration.cog.state_schema import (
-        PlanStep, DSWWorkerType, THAInjection, HealingStrategy,
+        PlanStep, HealingStrategy,
         TelemetryEvent, FaultSeverity
     )
     from core_services.kafka_streams import KafkaTopic

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import datetime
+from utils.clock import utcnow
 from functools import lru_cache
 from typing import Any, Dict, List, Tuple
 
@@ -31,7 +31,7 @@ def record_event(event: Dict[str, Any]) -> None:
     """Append an event. Never raises: logging must not break a job."""
     try:
         payload = {
-            "timestamp":   str(event.get("timestamp") or datetime.utcnow().isoformat()),
+            "timestamp":   str(event.get("timestamp") or utcnow().isoformat()),
             "event_type":  str(event.get("event_type", "event")),
             "severity":    str(event.get("severity", "low")),
             "source":      str(event.get("source_node") or event.get("worker_type") or ""),
